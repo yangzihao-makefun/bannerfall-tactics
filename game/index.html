@@ -1,0 +1,107 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bannerfall Tactics — Hold the Banner</title>
+<style>body{margin:0;background:#141a26;color:#f0e6d2;font-family:Georgia,serif;display:flex;flex-direction:column;align-items:center}h1{margin:8px 0 0;font-size:30px;letter-spacing:3px}.sub{color:#a9b8cc;margin:2px 0 6px}canvas{border:3px solid #c9a24b;border-radius:10px;box-shadow:0 0 40px #000;cursor:pointer}.hud{display:flex;gap:16px;margin:8px;font-size:16px;flex-wrap:wrap;justify-content:center;align-items:center}button{background:#c9a24b;border:0;padding:7px 14px;border-radius:6px;font-weight:bold;cursor:pointer;font-family:inherit}#log{width:900px;min-height:42px;background:#0d1220;border:1px solid #33415e;border-radius:8px;padding:8px 12px;font-size:15px;line-height:1.5}</style></head>
+<body><h1>⚔️ BANNERFALL TACTICS</h1><div class="sub">Click a blue unit, click a highlighted tile to move, click a red enemy in range to attack. Forest shields, hills extend range. Keep the raiders off your banner (🚩) — or wipe them out.</div>
+<canvas id="c" width="920" height="600"></canvas>
+<div class="hud"><span id="turn">Turn 1 · Your move</span><span id="order"></span><span id="msg">Select a unit.</span>
+<button onclick="endTurn()">End turn ⏭</button><button onclick="reset()">New battle ↻</button></div>
+<div id="log">Raiders are coming down the east road for the banner. Four of yours against five of theirs — terrain is the fifth soldier.</div>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const COLS=10,ROWS=8,T=72,OX=100,OY=36;
+const TERRAIN={};['2,1','2,2','7,5','7,6','5,3'].forEach(k=>TERRAIN[k]='forest');
+['4,1','4,6','6,3'].forEach(k=>TERRAIN[k]='hill');TERRAIN['0,4']='banner';
+let units=[],sel=null,turn=1,phase='player',over=false;
+function mk(name,side,px,py,hp,move,range,dmg,icon){return{name,side,x:px,y:py,hp,maxhp:hp,move,range,dmg,icon,acted:false,moved:false}}
+function reset(){units=[
+ mk('Knight','blue',1,2,26,3,1,9,'♞'),mk('Archer','blue',1,5,16,3,3,7,'🏹'),
+ mk('Lancer','blue',2,4,20,4,1,8,'🗡️'),mk('Cleric','blue',0,3,15,3,2,5,'✚'),
+ mk('Raider','red',8,1,18,3,1,7,'🪓'),mk('Raider','red',8,6,18,3,1,7,'🪓'),
+ mk('Slinger','red',9,3,13,3,3,6,'🪨'),mk('Brute','red',9,5,30,2,1,11,'👹'),
+ mk('Runner','red',7,4,14,5,1,6,'🏃')];
+ sel=null;turn=1;phase='player';over=false;
+ document.getElementById('log').innerHTML='Raiders are coming down the east road for the banner. Terrain is the fifth soldier.';
+ hud();draw();}
+function at(px,py){return units.find(u=>u.x===px&&u.y===py&&u.hp>0)}
+function dist(a,b){return Math.abs(a.x-b.x)+Math.abs(a.y-b.y)}
+function rangeOf(u){return u.range+(TERRAIN[u.x+','+u.y]==='hill'&&u.range>1?1:0)}
+function reachable(u){let seen={[u.x+','+u.y]:0},q=[[u.x,u.y,0]],out=[];
+ while(q.length){let[cx,cy,d]=q.shift();if(d>=u.move)continue;
+  [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>{let nx=cx+dx,ny=cy+dy,k=nx+','+ny;
+   if(nx<0||ny<0||nx>=COLS||ny>=ROWS||k in seen||at(nx,ny))return;
+   seen[k]=d+1;out.push([nx,ny]);q.push([nx,ny,d+1])});}
+ return out;}
+function log(s){document.getElementById('log').innerHTML=s}
+function hud(){document.getElementById('turn').textContent='Turn '+turn+' · '+(over?'Battle over':phase==='player'?'Your move':'Raiders moving…');
+ document.getElementById('order').textContent='Order: '+units.filter(u=>u.hp>0).map(u=>(u.side==='blue'?'🔵':'🔴')+u.name+(u.acted?'✓':'')).join(' → ');}
+function checkEnd(){let reds=units.filter(u=>u.side==='red'&&u.hp>0),blues=units.filter(u=>u.side==='blue'&&u.hp>0);
+ if(units.some(u=>u.side==='red'&&u.hp>0&&u.x===0&&u.y===4)){over=true;log('🚩 <b>The banner falls.</b> A raider reached it on turn '+turn+'. New battle to try again.');}
+ else if(!reds.length){over=true;log('🏆 <b>Victory on turn '+turn+'!</b> The banner still flies; '+blues.length+' of yours standing.');}
+ else if(!blues.length){over=true;log('💀 <b>Defeat.</b> No blue unit remains standing.');}
+ hud();return over;}
+function attack(a,d){let shield=TERRAIN[d.x+','+d.y]==='forest'?3:0;
+ let dmg=Math.max(1,a.dmg-shield+Math.floor(Math.random()*3)-1);d.hp-=dmg;a.acted=true;
+ log(a.icon+' <b>'+a.name+'</b> hits '+d.icon+' '+d.name+' for <b>'+dmg+'</b>'+(shield?' (forest shielded 3)':'')+
+  (d.hp<=0?' — <b>'+d.name+' falls!</b>':' ('+d.hp+' HP left)'));
+ if(d.hp>0&&dist(a,d)<=rangeOf(d)){let back=Math.max(1,Math.floor(d.dmg/2));a.hp-=back;
+  log(document.getElementById('log').innerHTML+' '+d.name+' counters for '+back+'.');}
+ sel=null;checkEnd();hud();draw();}
+cv.addEventListener('click',e=>{if(over||phase!=='player')return;
+ let r=cv.getBoundingClientRect();let px=Math.floor((e.clientX-r.left-OX)/T),py=Math.floor((e.clientY-r.top-OY)/T);
+ if(px<0||py<0||px>=COLS||py>=ROWS)return;let u=at(px,py);
+ if(sel&&u&&u.side==='red'&&dist(sel,u)<=rangeOf(sel)&&!sel.acted){attack(sel,u);return}
+ if(sel&&!u&&!sel.moved&&reachable(sel).some(([a,b])=>a===px&&b===py)){
+  sel.x=px;sel.y=py;sel.moved=true;
+  document.getElementById('msg').textContent=sel.name+' moved. Attack a red in range, or click elsewhere to finish.';
+  checkEnd();draw();return}
+ if(u&&u.side==='blue'&&!u.acted){sel=u;
+  document.getElementById('msg').textContent=u.icon+' '+u.name+' · HP '+u.hp+'/'+u.maxhp+' · move '+u.move+' · range '+rangeOf(u)+' · dmg '+u.dmg;
+  draw();return}
+ if(sel){sel.acted=true;sel=null;hud();draw();}});
+function endTurn(){if(over||phase!=='player')return;phase='enemy';sel=null;hud();draw();
+ let reds=units.filter(u=>u.side==='red'&&u.hp>0);let i=0;
+ (function step(){if(over)return;if(i>=reds.length){turn++;
+   units.forEach(u=>{u.acted=false;u.moved=false});phase='player';
+   document.getElementById('msg').textContent='Your move, turn '+turn+'.';hud();draw();return}
+  let r=reds[i++];if(r.hp<=0)return step();
+  let blues=units.filter(u=>u.side==='blue'&&u.hp>0);if(!blues.length){checkEnd();return}
+  let banner={x:0,y:4};let target=blues.slice().sort((a,b)=>a.hp-b.hp)[0];
+  let goal=(r.name==='Runner'||turn>=4)?banner:target;
+  let tiles=reachable(r).concat([[r.x,r.y]]);
+  tiles.sort((a,b)=>(Math.abs(a[0]-goal.x)+Math.abs(a[1]-goal.y))-(Math.abs(b[0]-goal.x)+Math.abs(b[1]-goal.y)));
+  let inRange=blues.filter(b=>Math.abs(r.x-b.x)+Math.abs(r.y-b.y)<=rangeOf(r));
+  if(!inRange.length&&tiles.length){r.x=tiles[0][0];r.y=tiles[0][1];
+   inRange=blues.filter(b=>Math.abs(r.x-b.x)+Math.abs(r.y-b.y)<=rangeOf(r));}
+  draw();
+  if(checkEnd())return;
+  if(inRange.length){let d=inRange.sort((a,b)=>a.hp-b.hp)[0];
+   let shield=TERRAIN[d.x+','+d.y]==='forest'?3:0;
+   let dmg=Math.max(1,r.dmg-shield);d.hp-=dmg;
+   log('🔴 '+r.icon+' <b>'+r.name+'</b> hits '+d.icon+' '+d.name+' for <b>'+dmg+'</b>'+(d.hp<=0?' — <b>'+d.name+' falls!</b>':' ('+d.hp+' HP left)'));}
+  hud();draw();if(!checkEnd())setTimeout(step,420);})();}
+function draw(){x.fillStyle='#1b2436';x.fillRect(0,0,920,600);
+ for(let px=0;px<COLS;px++)for(let py=0;py<ROWS;py++){let k=px+','+py;
+  x.fillStyle=(px+py)%2?'#2a3a2e':'#31452f';
+  if(TERRAIN[k]==='forest')x.fillStyle='#1e4028';
+  if(TERRAIN[k]==='hill')x.fillStyle='#5c4f35';
+  if(TERRAIN[k]==='banner')x.fillStyle='#6e2434';
+  x.fillRect(OX+px*T+1,OY+py*T+1,T-2,T-2);
+  x.font='26px serif';x.textAlign='center';
+  if(TERRAIN[k]==='forest')x.fillText('🌲',OX+px*T+T/2,OY+py*T+30);
+  if(TERRAIN[k]==='hill')x.fillText('⛰️',OX+px*T+T/2,OY+py*T+30);
+  if(TERRAIN[k]==='banner')x.fillText('🚩',OX+px*T+T/2,OY+py*T+34);}
+ if(sel&&phase==='player'){if(!sel.moved){x.fillStyle='rgba(120,200,255,.35)';
+   reachable(sel).forEach(([a,b])=>x.fillRect(OX+a*T+3,OY+b*T+3,T-6,T-6));}
+  x.strokeStyle='rgba(255,90,90,.85)';x.lineWidth=3;
+  units.filter(u=>u.side==='red'&&u.hp>0&&dist(sel,u)<=rangeOf(sel))
+   .forEach(u=>x.strokeRect(OX+u.x*T+3,OY+u.y*T+3,T-6,T-6));x.lineWidth=1;}
+ units.filter(u=>u.hp>0).forEach(u=>{let cx=OX+u.x*T+T/2,cy=OY+u.y*T+T/2;
+  x.fillStyle=u.side==='blue'?'#2f6fb2':'#b23a2f';x.beginPath();x.arc(cx,cy-4,24,0,7);x.fill();
+  x.strokeStyle=sel===u?'#ffe45e':'#f0e6d2';x.lineWidth=sel===u?4:2;x.stroke();x.lineWidth=1;
+  x.font='24px serif';x.textAlign='center';x.fillText(u.icon,cx,cy+5);
+  x.fillStyle='#0d1220';x.fillRect(cx-24,cy+22,48,7);
+  x.fillStyle=u.hp/u.maxhp>.4?'#7fb069':'#e4572e';x.fillRect(cx-24,cy+22,48*u.hp/u.maxhp,7);
+  x.fillStyle='#f0e6d2';x.font='12px Georgia';x.fillText(u.name+(u.acted?' ✓':''),cx,cy+42);});
+ x.fillStyle='#a9b8cc';x.font='14px Georgia';x.textAlign='left';
+ x.fillText('🌲 forest: -3 damage taken   ⛰️ hill: +1 range for ranged units   🚩 banner: raiders win if they reach it',OX,588);}
+reset();
+</script></body></html>
